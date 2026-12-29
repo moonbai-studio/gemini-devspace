@@ -1,0 +1,80 @@
+#!/bin/sh
+# Executable entry point for the gemini-devspace local MCP stdio server.
+# Resolves the verified Python 3.9+ interpreter recorded by scripts/install.sh
+# (or falls back to standard install locations) so GUI apps with minimal PATH
+# launch the same interpreter verified during installation.
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+
+is_valid_python() {
+  cand="$1"
+  [ -n "$cand" ] && [ -x "$cand" ] && "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
+}
+
+read_recorded_python() {
+  file="$1"
+  if [ -f "$file" ] && [ ! -L "$file" ]; then
+    IFS= read -r recorded < "$file" || true
+    if [ -n "${recorded:-}" ] && is_valid_python "$recorded"; then
+      printf '%s\n' "$recorded"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# Detect --config argument if supplied so we can check its directory for python-path first.
+CLI_CONFIG=""
+prev_is_config=0
+for arg in "$@"; do
+  if [ "$prev_is_config" -eq 1 ]; then
+    CLI_CONFIG="$arg"
+    prev_is_config=0
+    continue
+  fi
+  case "$arg" in
+    --config) prev_is_config=1 ;;
+    --config=*) CLI_CONFIG="${arg#--config=}" ;;
+  esac
+done
+
+PY=""
+if [ -n "${GEMINI_DEVSPACE_PYTHON:-}" ] && is_valid_python "$GEMINI_DEVSPACE_PYTHON"; then
+  PY="$GEMINI_DEVSPACE_PYTHON"
+fi
+
+if [ -z "$PY" ] && [ -n "$CLI_CONFIG" ]; then
+  cli_cfg_dir="$(dirname -- "$CLI_CONFIG")"
+  PY="$(read_recorded_python "$cli_cfg_dir/python-path" || true)"
+fi
+
+if [ -z "$PY" ] && [ -n "${GEMINI_DEVSPACE_CONFIG:-}" ]; then
+  env_cfg_dir="$(dirname -- "$GEMINI_DEVSPACE_CONFIG")"
+  PY="$(read_recorded_python "$env_cfg_dir/python-path" || true)"
+fi
+
+if [ -z "$PY" ]; then
+  cfg_dir="${GEMINI_DEVSPACE_CONFIG_DIR:-$HOME/.config/gemini-devspace}"
+  PY="$(read_recorded_python "$cfg_dir/python-path" || true)"
+fi
+
+if [ -z "$PY" ]; then
+  path_py="$(command -v python3 2>/dev/null || true)"
+  for cand in "$path_py" "/opt/homebrew/bin/python3" "/usr/local/bin/python3" "/usr/bin/python3"; do
+    if is_valid_python "$cand"; then
+      PY="$cand"
+      break
+    fi
+  done
+fi
+
+if [ -z "$PY" ]; then
+  echo "[gemini-devspace] Error: Python 3.9+ is required but was not found. Run scripts/install.sh or set GEMINI_DEVSPACE_PYTHON." >&2
+  exit 127
+fi
+
+export PYTHONUTF8="${PYTHONUTF8:-1}"
+export PYTHONPATH="$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m src.server "$@"

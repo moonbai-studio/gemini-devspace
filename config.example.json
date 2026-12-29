@@ -1,0 +1,16 @@
+{
+  "allowedDirs": [
+    "~/Documents"
+  ],
+  "excludePaths": [],
+  "allowHiddenPaths": [],
+  "allowShell": false,
+  "shellProxy": {
+    "enabled": false,
+    "url": "http://127.0.0.1:18796",
+    "tokenFile": "~/.local/state/gemini-devspace/shell-proxy.token",
+    "fallbackLocal": false
+  },
+  "maxOutputChars": 40000,
+  "auditLog": "~/.local/state/gemini-devspace/audit.log"
+}
